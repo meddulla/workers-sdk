@@ -1,5 +1,6 @@
 import assert from "node:assert";
 import { randomUUID } from "node:crypto";
+import { readdirSync } from "fs";
 import events from "node:events";
 import path from "node:path";
 import { LogLevel, Miniflare, Mutex, Response } from "miniflare";
@@ -476,6 +477,31 @@ export class ProxyController extends Controller<ProxyControllerEventMap> {
 				}
 
 				return new Response(maybeContents);
+			}
+			case "list-wrangler-state-files": {
+				assert(this.latestBundle !== undefined);
+				const wranglerStateDir = path.join(this.latestBundle.entry.projectRoot, ".wrangler/state");
+				const entries = readdirSync(wranglerStateDir, { recursive: true, withFileTypes: true });
+				const files = entries
+					.filter(entry => entry.isFile())
+					.map(file => {
+						const ext = path.extname(file.name).toLowerCase();
+
+						const encoding = ext == '.sqlite' || ext == '.db'
+							? 'binary'
+							: 'utf-8';
+
+						return {
+							name: file.name,
+							path: path.join(file.path, file.name),
+							extension: ext,
+							encoding
+						};
+					})
+					.filter(file => file.extension == '.sqlite' || file.extension == '.db');
+
+
+				return new Response(JSON.stringify(files));
 			}
 			default:
 				assertNever(message);

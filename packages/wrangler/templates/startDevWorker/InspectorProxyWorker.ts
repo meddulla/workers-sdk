@@ -621,6 +621,8 @@ export class InspectorProxyWorker implements DurableObject {
 
 		if (message.method === "Network.loadNetworkResource") {
 			return void this.handleDevToolsLoadNetworkResource(message);
+		} else if (message.method === "Network.listWranglerStateFiles") {
+			return void this.handleDevToolsListWranglerStateFiles(message);
 		}
 
 		this.sendRuntimeMessage(JSON.stringify(message));
@@ -648,6 +650,31 @@ export class InspectorProxyWorker implements DurableObject {
 				id: message.id,
 				// @ts-expect-error DevTools Protocol type does not match our patched devtools -- result.resource.text was added
 				result: { resource: { success: true, text: response } },
+			});
+		}
+	}
+
+	async handleDevToolsListWranglerStateFiles(
+		message: DevToolsCommandRequest<"Network.listWranglerStateFiles">
+	) {
+		const response = await this.sendProxyControllerRequest({
+			type: "list-wrangler-state-files",
+		});
+		if (response === undefined) {
+			this.sendDebugLog(
+				`ProxyController could not resolve Network.listWranglerStateFiles`
+			);
+
+			// When the ProxyController cannot resolve a resource, let the runtime handle the request
+			this.sendRuntimeMessage(JSON.stringify(message));
+		} else {
+			// this.websockets.devtools can be undefined here
+			// the incoming message implies we have a devtools connection, but after
+			// the await it could've dropped in which case we can safely not respond
+			this.sendDevToolsMessage({
+				id: message.id,
+				// @ts-expect-error DevTools Protocol type does not match our patched devtools -- result.resource.text was added
+				result: { resource: { success: true, files: response } },
 			});
 		}
 	}

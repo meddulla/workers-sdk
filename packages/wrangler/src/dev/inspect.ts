@@ -240,6 +240,28 @@ export function maybeHandleNetworkLoadResource(
 	if (isAllowedSourcePath(bundle, filePath)) {
 		return readFileSync(filePath, "utf-8");
 	}
+
+	// Allow wrangler state files
+	const wranglerStateDir = path.join(bundle.entry.projectRoot, ".wrangler/state");
+	if (filePath.startsWith(wranglerStateDir)) {
+		const relativePath = path.relative(bundle.entry.projectRoot, filePath);
+		// Check if path doesn't try to traverse up directories
+		if (!relativePath.startsWith('..') && !path.isAbsolute(relativePath)) {
+			if (filePath.endsWith(".sqlite")) {
+				return JSON.stringify({
+					content: readFileSync(filePath).toString("base64"),
+					path: filePath,
+					encoding: "base64"
+				});
+			}
+			return JSON.stringify({
+				content: readFileSync(filePath, "utf-8"),
+				path: filePath,
+				encoding: "utf-8"
+			});
+		}
+	}
+	console.log("not allowed", filePath);
 }
 
 /**

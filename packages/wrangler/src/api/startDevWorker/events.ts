@@ -119,7 +119,8 @@ export type InspectorProxyWorkerOutgoingRequestBody =
 	| { type: "runtime-websocket-error"; error: SerializedError }
 	| { type: "debug-log"; args: Parameters<typeof console.debug> }
 	// Intercepted Chrome DevTools Protocol Messages
-	| { type: "load-network-resource"; url: string }; // responds with `url`'s contents
+	| { type: "load-network-resource"; url: string } // responds with `url`'s contents
+	| { type: "list-wrangler-state-files" }; // responds with a list of files in .wrangler/state
 
 export type SerializedError = {
 	message: string;
