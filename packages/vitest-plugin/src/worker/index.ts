@@ -102,6 +102,22 @@ function getCallerFileName(of: Function): string | null {
 	}
 }
 
+function isVitestInternalCaller(callerFileName: string | null): boolean {
+	if (!callerFileName) {
+		return false;
+	}
+	const normalized = callerFileName.replaceAll("\\", "/");
+	return (
+		/\/node_modules\/(\.pnpm\/|\.store\/)?(@vitest[+/]|vitest)/.test(
+			normalized
+		) ||
+		/\/packages\/vitest\/dist/.test(normalized) ||
+		/\/node_modules\/(\.pnpm\/|\.store\/)?@voidzero-dev[+/]vite-plus-test/.test(
+			normalized
+		)
+	);
+}
+
 const originalSetTimeout = globalThis.setTimeout;
 const originalClearTimeout = globalThis.clearTimeout;
 
@@ -110,12 +126,7 @@ const monkeypatchedSetTimeout = (...args: Parameters<typeof setTimeout>) => {
 	const [callback, delay, ...restArgs] = args;
 	const callbackName = args[0]?.name ?? "";
 	const callerFileName = getCallerFileName(monkeypatchedSetTimeout);
-	const fromVitest =
-		/\/node_modules\/(\.pnpm\/|\.store\/)?vitest/.test(callerFileName ?? "") ||
-		/\/packages\/vitest\/dist/.test(callerFileName ?? "") ||
-		/\/node_modules\/(\.pnpm\/|\.store\/)?@voidzero-dev[+/]vite-plus-test/.test(
-			callerFileName ?? ""
-		);
+	const fromVitest = isVitestInternalCaller(callerFileName);
 
 	// If this `setTimeout()` isn't from Vitest, or has a non-zero delay,
 	// just call the original function
@@ -186,14 +197,20 @@ function ensurePatchedFunction(unsafeEval: UnsafeEval) {
 		return;
 	}
 	patchedFunction = true;
-	// `new Function()` is used by `@vitest/snapshot`
-	globalThis.Function = new Proxy(globalThis.Function, {
-		construct(_target, args, _newTarget) {
-			// `new Function()` and `UnsafeEval#newFunction()` have reversed args
-			const script = args.pop();
-			return unsafeEval.newFunction(script, "anonymous", ...args);
-		},
-	});
+	// `new Function()` is used by `@vitest/snapshot` to evaluate `.snap` files.
+	// Restrict the bypass to Vitest internals so user code still hits workerd's
+	// production disallowance of dynamic code generation.
+	const construct: NonNullable<
+		ProxyHandler<FunctionConstructor>["construct"]
+	> = (target, args, newTarget) => {
+		if (!isVitestInternalCaller(getCallerFileName(construct))) {
+			return Reflect.construct(target, args, newTarget);
+		}
+		// `new Function()` and `UnsafeEval#newFunction()` have reversed args
+		const script = args.pop();
+		return unsafeEval.newFunction(script, "anonymous", ...args);
+	};
+	globalThis.Function = new Proxy(globalThis.Function, { construct });
 }
 
 async function writeCoverageFile(
